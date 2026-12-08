@@ -73,7 +73,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.deny(w, r, host, ip, instance, "access secret is invalid")
 		return
 	}
-	if !creds.Enabled {
+	if !creds.Enabled && !g.strict(host) {
 		g.allow(w, resultDisabled)
 		return
 	}
@@ -95,6 +95,12 @@ func (g *gate) bypassed(ip netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// strict reports whether host always needs credentials, also when the
+// stack owner turned the password off.
+func (g *gate) strict(host string) bool {
+	return g.cfg.StrictHostPattern != nil && g.cfg.StrictHostPattern.MatchString(host)
 }
 
 // instanceOf returns the stack name in host, or "".
@@ -176,7 +182,7 @@ func forwardedHost(r *http.Request) string {
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host
 	}
-	return strings.ToLower(strings.TrimSuffix(h, "."))
+	return strings.ToLower(strings.TrimRight(h, "."))
 }
 
 // forwardedPath returns the path of the original request without the query,

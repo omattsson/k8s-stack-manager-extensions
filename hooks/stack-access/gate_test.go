@@ -79,6 +79,66 @@ func TestGate(t *testing.T) {
 	}
 }
 
+func TestGateStrictHost(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig(t, map[string]string{
+		// The pair that kvk-k8s-dev deploys, with example.com as the domain.
+		"HOST_PATTERN":        `^(?P<instance>[a-z0-9]([a-z0-9-]*?[a-z0-9])??)(-(fe|com|edge|mail))?\.`,
+		"STRICT_HOST_PATTERN": `^[a-z0-9-]+-mail\.example\.com$`,
+		"SHARED_CREDENTIALS":  "ci:shared-password-123456",
+	})
+	st, _ := newTestStore(t, cfg,
+		stackNamespace("stack-off-bob", "off"),
+		accessSecret("stack-off-bob", "off", "off-password-1234567890", false),
+		stackNamespace("stack-demo-alice", "demo"),
+		accessSecret("stack-demo-alice", "demo", "demo-password-123456789", true),
+		stackNamespace("stack-new-carol", "new"),
+	)
+	g := &gate{store: st, metrics: newMetrics(), cfg: cfg}
+
+	tests := []struct {
+		name, host, xff, user, pass, realm string
+		want                               int
+	}{
+		{name: "strict host, password off, no credentials", host: "off-mail.example.com", xff: "198.51.100.7", want: 401},
+		{name: "strict host, password off, right credentials", host: "off-mail.example.com", xff: "198.51.100.7", user: "off", pass: "off-password-1234567890", want: 200},
+		{name: "strict host, password off, wrong password", host: "off-mail.example.com", xff: "198.51.100.7", user: "off", pass: "nope", want: 401},
+		{name: "strict host, bypass range", host: "off-mail.example.com", xff: "203.0.113.9", want: 200},
+		{name: "strict host, shared credentials", host: "off-mail.example.com", xff: "198.51.100.7", user: "ci", pass: "shared-password-123456", want: 200},
+		{name: "strict host, upper case and port", host: "OFF-MAIL.Example.com:443", xff: "198.51.100.7", want: 401},
+		{name: "strict host, trailing dots", host: "off-mail.example.com..", xff: "198.51.100.7", want: 401},
+		{name: "strict host, password on, no credentials", host: "demo-mail.example.com", xff: "198.51.100.7", realm: "demo", want: 401},
+		{name: "strict host, password on, right credentials", host: "demo-mail.example.com", xff: "198.51.100.7", user: "demo", pass: "demo-password-123456789", want: 200},
+		{name: "strict host, no secret yet", host: "new-mail.example.com", xff: "198.51.100.7", realm: "new", want: 401},
+		{name: "normal host, password off", host: "off.example.com", xff: "198.51.100.7", want: 200},
+		{name: "other suffix, password off", host: "off-fe.example.com", xff: "198.51.100.7", want: 200},
+	}
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := httptest.NewRequest(http.MethodGet, "/auth", nil)
+			r.Header.Set("X-Forwarded-Host", tt.host)
+			r.Header.Set("X-Forwarded-For", tt.xff)
+			if tt.user != "" {
+				r.SetBasicAuth(tt.user, tt.pass)
+			}
+			w := httptest.NewRecorder()
+			g.ServeHTTP(w, r)
+			if w.Code != tt.want {
+				t.Fatalf("status = %d, want %d", w.Code, tt.want)
+			}
+			realm := tt.realm
+			if realm == "" {
+				realm = "off"
+			}
+			if tt.want == 401 && !strings.Contains(w.Header().Get("WWW-Authenticate"), `realm="`+realm+`"`) {
+				t.Errorf("WWW-Authenticate = %q, want realm %q", w.Header().Get("WWW-Authenticate"), realm)
+			}
+		})
+	}
+}
+
 func TestGateNotSynced(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig(t, nil)
