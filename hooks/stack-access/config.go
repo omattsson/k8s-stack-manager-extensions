@@ -16,14 +16,16 @@ import (
 // config holds the settings from the environment.
 type config struct {
 	// 8-byte fields first (alignment).
-	LeaseDuration   time.Duration
-	RenewDeadline   time.Duration
-	RetryPeriod     time.Duration
-	ResyncInterval  time.Duration
-	ShutdownDelay   time.Duration
-	HostPattern     *regexp.Regexp
-	NamespaceLabels labels.Selector
-	BypassCIDRs     []netip.Prefix
+	LeaseDuration  time.Duration
+	RenewDeadline  time.Duration
+	RetryPeriod    time.Duration
+	ResyncInterval time.Duration
+	ShutdownDelay  time.Duration
+	HostPattern    *regexp.Regexp
+	// StrictHostPattern is nil when STRICT_HOST_PATTERN is empty.
+	StrictHostPattern *regexp.Regexp
+	NamespaceLabels   labels.Selector
+	BypassCIDRs       []netip.Prefix
 
 	ListenAddr        string
 	NamespaceSelector string
@@ -108,6 +110,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if cfg.HostPattern.SubexpIndex("instance") < 0 {
 		return config{}, errors.New("HOST_PATTERN needs a named group (?P<instance>...)")
+	}
+	if v := getenv("STRICT_HOST_PATTERN"); v != "" {
+		if cfg.StrictHostPattern, err = regexp.Compile(v); err != nil {
+			return config{}, fmt.Errorf("STRICT_HOST_PATTERN: %w", err)
+		}
 	}
 	if cfg.NamespaceLabels, err = labels.Parse(cfg.NamespaceSelector); err != nil {
 		return config{}, fmt.Errorf("NAMESPACE_SELECTOR: %w", err)

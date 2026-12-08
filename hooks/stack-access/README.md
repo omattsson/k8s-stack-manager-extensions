@@ -36,7 +36,7 @@ The password lives in a Secret `stack-basic-auth` in the stack namespace. It nev
 1. The client IP is the right-most `X-Forwarded-For` entry. With `trustForwardHeader: false`, Traefik sets it from the TCP peer, so a client cannot choose it. An IP in `BYPASS_CIDRS` passes.
 2. `HOST_PATTERN` gets the stack name from `X-Forwarded-Host`. The stack namespace is the namespace whose `INSTANCE_LABEL` has that name.
 3. A request with the shared credentials (`SHARED_CREDENTIALS`, for example for CI) passes on every stack, also on a stack without a Secret or with the password turned off.
-4. A Secret with `enabled: "false"` passes.
+4. A Secret with `enabled: "false"` passes, unless the host matches `STRICT_HOST_PATTERN`. A strict host always needs the password of the stack (step 5) or the shared credentials (step 3). `BYPASS_CIDRS` still applies to it.
 5. A request with the right user name and password of the stack passes (constant-time compare).
 6. Without the shared credentials, every other request gets 401 with `WWW-Authenticate: Basic realm="<stack name>"`. This includes an unknown host, a missing namespace or Secret, and two namespaces with the same stack name (fail closed). Set `UNIQUE_INSTANCE_NAMES=true` in k8s-stack-manager when the stack names are in the host names.
 7. Before the cache is synced, the answer is 503, and `/readyz` keeps the pod out of the Service.
@@ -51,6 +51,7 @@ The password lives in a Secret `stack-basic-auth` in the stack namespace. It nev
 | `BYPASS_CIDRS` | empty | Comma list of IPs or CIDRs that pass without a password. `/0` is refused. |
 | `URL_TEMPLATE` | empty | The URL in the `show` and `rotate` results, for example `https://{instance}.stacks.example.com`. |
 | `HOST_PATTERN` | `^(?P<instance>[a-z0-9]([a-z0-9-]*[a-z0-9])?)\.` | Regular expression with the group `instance`: the stack name in the host. The default takes the first DNS label. |
+| `STRICT_HOST_PATTERN` | empty | Optional regular expression on the host (lower case, without the port). A host that matches always needs a password, also when the stack owner turned the password off. Use it for a host that shows secrets, for example a mail catcher with password-reset links. |
 | `NAMESPACE_SELECTOR` | `managed-by=k8s-stack-manager` | Label selector of the stack namespaces. It must not be empty. |
 | `INSTANCE_LABEL` | `k8s-stack-manager.io/instance-name` | Namespace label with the stack name (k8s-stack-manager sets it). |
 | `SECRET_NAME` | `stack-basic-auth` | Name of the Secret in each stack namespace. Change the RBAC rule and the admission policy with it. |

@@ -80,6 +80,11 @@ func TestLoadConfig(t *testing.T) {
 			wantErr: "BYPASS_CIDRS",
 		},
 		{
+			name:    "strict host pattern does not compile",
+			env:     map[string]string{"STACK_ACCESS_SECRET": "s", "LEADER_ELECTION_ENABLED": "false", "STRICT_HOST_PATTERN": "("},
+			wantErr: "STRICT_HOST_PATTERN",
+		},
+		{
 			name:    "host pattern without group",
 			env:     map[string]string{"STACK_ACCESS_SECRET": "s", "LEADER_ELECTION_ENABLED": "false", "HOST_PATTERN": `^([a-z]+)\.`},
 			wantErr: "named group",
